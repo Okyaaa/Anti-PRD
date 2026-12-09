@@ -8,7 +8,7 @@ test-cases.csv is the source of truth. This script:
 
 Usage:
   python3 qa_docs.py build  docs/qa/<feature> [--force]
-  python3 qa_docs.py import docs/qa/<feature>
+  python3 qa_docs.py import docs/qa/<feature> [--force]
   python3 qa_docs.py check  docs/qa/<feature>
 
 Standard library only (Python 3.8+). To change dropdown values (for example to add
@@ -16,7 +16,9 @@ a "Skipped" status), edit CHOICES below.
 """
 
 import csv
+import hashlib
 import io
+import json
 import os
 import re
 import sys
@@ -60,6 +62,7 @@ WIDTHS = {
 CSV_NAME, MD_NAME, XLSX_NAME, ANTI_NAME = (
     "test-cases.csv", "test-cases.md", "test-cases.xlsx", "anti-prd.md")
 SHEET = "Test cases"
+MARK_SHEET = "qa_docs"  # hidden sheet: fingerprint of what build last wrote
 DROPDOWN_ROWS = 1000
 
 # ------------------------------------------------------------------ CSV I/O ---
@@ -189,7 +192,7 @@ def check(folder, rows=None, header=None):
     xlsx_path = os.path.join(folder, XLSX_NAME)
     if os.path.exists(xlsx_path):
         try:
-            if differs(header, rows, *read_xlsx(xlsx_path)):
+            if xlsx_has_own_edits(xlsx_path, header, rows):
                 warnings.append("%s has edits that are not in the CSV: run `import`" % XLSX_NAME)
         except Exception as e:  # unreadable workbook should not block the check
             warnings.append("Could not read %s: %s" % (XLSX_NAME, e))
@@ -205,6 +208,43 @@ def differs(header, rows, x_header, x_rows):
             if norm(a.get(c)) != norm(b.get(c)):
                 return True
     return False
+
+
+def fingerprint(header, rows):
+    cols = [h for h in header if h]
+    data = [cols] + [[norm(r.get(c)) for c in cols] for r in rows]
+    return hashlib.sha256(json.dumps(data, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def xlsx_has_own_edits(xlsx_path, header, rows):
+    """True when the workbook was changed after `build` wrote it and those changes are not in the CSV.
+
+    `build` stores a fingerprint of what it wrote in a hidden sheet. If the workbook still
+    matches it, nobody edited the workbook, so editing the CSV and rebuilding is safe.
+    Workbooks without the fingerprint (older ones, or an app that dropped the hidden sheet)
+    fall back to comparing the workbook with the CSV.
+    """
+    x_header, x_rows = read_xlsx(xlsx_path)
+    if not differs(header, rows, x_header, x_rows):
+        return False
+    stored = read_mark(xlsx_path)
+    if stored and stored == fingerprint(x_header, x_rows):
+        return False
+    return True
+
+
+def both_changed(xlsx_path, header, rows):
+    """True when the CSV and the workbook were both edited since the last build."""
+    stored = read_mark(xlsx_path)
+    if not stored:
+        return False
+    x_header, x_rows = read_xlsx(xlsx_path)
+    return stored != fingerprint(header, rows) and stored != fingerprint(x_header, x_rows)
+
+
+BOTH_MSG = ("Both %s and %s were edited since the last build.\n"
+            "  `import` would overwrite your CSV edits; `build --force` would overwrite your Excel edits.\n"
+            "  Copy one side's changes into the other, then run `build --force` (CSV wins) or `import --force` (Excel wins).")
 
 
 # ----------------------------------------------------------------- Markdown ---
@@ -425,6 +465,7 @@ def write_xlsx(path, header, rows):
         '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
         '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
         '<Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+        '<Override PartName="/xl/worksheets/sheet3.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
         '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'
         '</Types>')
     files["_rels/.rels"] = (
@@ -436,20 +477,25 @@ def write_xlsx(path, header, rows):
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         '<workbook xmlns="%s" xmlns:r="%s"><bookViews><workbookView activeTab="0"/></bookViews><sheets>'
         '<sheet name="%s" sheetId="1" r:id="rId1"/><sheet name="Summary" sheetId="2" r:id="rId2"/>'
-        '</sheets><definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">'
+        '<sheet name="%s" sheetId="3" state="hidden" r:id="rId4"/></sheets><definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">'
         "'%s'!$A$1:$%s$%d</definedName></definedNames>"
         '<calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>'
-        % (NS, NS_R, SHEET, SHEET, col_letter(len(header) - 1), max(len(rows) + 1, 2)))
+        % (NS, NS_R, SHEET, MARK_SHEET, SHEET, col_letter(len(header) - 1), max(len(rows) + 1, 2)))
     files["xl/_rels/workbook.xml.rels"] = (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         '<Relationships xmlns="%s">'
         '<Relationship Id="rId1" Type="%s/worksheet" Target="worksheets/sheet1.xml"/>'
         '<Relationship Id="rId2" Type="%s/worksheet" Target="worksheets/sheet2.xml"/>'
         '<Relationship Id="rId3" Type="%s/styles" Target="styles.xml"/>'
-        '</Relationships>' % (NS_PKG, NS_R, NS_R, NS_R))
+        '<Relationship Id="rId4" Type="%s/worksheet" Target="worksheets/sheet3.xml"/>'
+        '</Relationships>' % (NS_PKG, NS_R, NS_R, NS_R, NS_R))
     files["xl/styles.xml"] = STYLES
     files["xl/worksheets/sheet1.xml"] = sheet_cases(header, rows)
     files["xl/worksheets/sheet2.xml"] = sheet_summary(header)
+    files["xl/worksheets/sheet3.xml"] = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<worksheet xmlns="%s"><sheetData><row r="1">%s</row></sheetData></worksheet>'
+        % (NS, text_cell("A1", fingerprint(header, rows), 0)))
 
     tmp = path + ".tmp"
     with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
@@ -479,7 +525,15 @@ def _text(el):
     return _X_ESC.sub(lambda m: chr(int(m.group(1), 16)), "".join(parts))
 
 
-def read_xlsx(path):
+def read_mark(path):
+    try:
+        header, _ = read_xlsx(path, MARK_SHEET, fallback_first=False)
+    except Exception:
+        return ""
+    return header[0] if header else ""
+
+
+def read_xlsx(path, sheet_name=SHEET, fallback_first=True):
     with zipfile.ZipFile(path) as z:
         names = set(z.namelist())
         wb = ET.fromstring(z.read("xl/workbook.xml"))
@@ -488,9 +542,11 @@ def read_xlsx(path):
         sheets = wb.find("{%s}sheets" % NS)
         chosen = None
         for s in sheets:
-            if s.get("name") == SHEET:
+            if s.get("name") == sheet_name:
                 chosen = s
         if chosen is None:
+            if not fallback_first:
+                return [], []
             chosen = sheets[0]
         target = targets[chosen.get("{%s}id" % NS_R)]
         target = target.lstrip("/")
@@ -571,9 +627,12 @@ def cmd_build(folder, force=False):
     header, rows = read_csv(csv_path)
     if os.path.exists(xlsx_path) and not force:
         try:
-            changed = differs(header, rows, *read_xlsx(xlsx_path))
+            changed = xlsx_has_own_edits(xlsx_path, header, rows)
         except Exception:
             changed = False
+        if changed and both_changed(xlsx_path, header, rows):
+            print(BOTH_MSG % (CSV_NAME, XLSX_NAME))
+            return 2
         if changed:
             print("%s has edits that are not in %s.\n"
                   "  Run `import` to keep the Excel edits, or `build --force` to overwrite them."
@@ -587,11 +646,15 @@ def cmd_build(folder, force=False):
     return report(*check(folder))
 
 
-def cmd_import(folder):
+def cmd_import(folder, force=False):
     xlsx_path = os.path.join(folder, XLSX_NAME)
+    csv_path = os.path.join(folder, CSV_NAME)
     if not os.path.exists(xlsx_path):
         print("%s not found" % xlsx_path)
         return 1
+    if os.path.exists(csv_path) and not force and both_changed(xlsx_path, *read_csv(csv_path)):
+        print(BOTH_MSG % (CSV_NAME, XLSX_NAME))
+        return 2
     header, rows = read_xlsx(xlsx_path)
     if "ID" not in header:
         print("First row of the '%s' sheet must be the column headers (ID, Title, ...)" % SHEET)
@@ -611,7 +674,7 @@ def main(argv):
     if cmd == "build":
         return cmd_build(folder, force="--force" in argv)
     if cmd == "import":
-        return cmd_import(folder)
+        return cmd_import(folder, force="--force" in argv)
     return report(*check(folder))
 
 

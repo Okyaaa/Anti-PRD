@@ -63,7 +63,10 @@ To change cases later, edit the workbook or ask Claude Code: `Add a test for X t
 
 - The workbook has dropdowns for Type, Level, Technique, Priority and Status, frozen headers, filters, colour-coded status, and a **Summary** sheet that updates as you edit.
 - You can add your own columns (for example `Sprint` or `Device`). They are kept on import and build.
-- `build` refuses to overwrite the workbook if it has edits that aren't in the CSV yet, so you never lose test results. Use `import` first, or `build --force` to discard them.
+- `build` remembers what it last wrote (in a hidden `qa_docs` sheet), so it can tell which side you edited:
+  - Only the CSV changed: `build` just runs.
+  - Only the workbook changed: `build` stops and asks you to `import` first, so you never lose test results.
+  - Both changed: `build` and `import` both stop, because either one would overwrite the other side's edits. Copy the changes across, then run `build --force` (CSV wins) or `import --force` (workbook wins).
 - To change dropdown values (for example add a `Skipped` status), edit `CHOICES` at the top of `qa_docs.py`.
 - `test-cases.md` is regenerated on every build: don't edit it by hand. Its **Environment** and **Build or commit** lines are kept.
 
