@@ -1,0 +1,5 @@
+ID,Title,Type,Area,Level,Technique,Covers,Requirement,Preconditions,Test Data,Steps,Expected Result,Priority,Tags,Status,Actual Result,Tester,Date Tested,Bug
+TC-P01,<short specific title>,Positive,<screen or endpoint>,UI,Happy path,HP-01,<happy path text>,<state before the test>,<exact values>,"1. <first action>
+2. <second action>",<what the tester sees or checks>,P1,smoke,Not run,,,,
+TC-N01,<short specific title>,Negative,<screen or endpoint>,API,Equivalence partitioning,AR-01,<anti-requirement text>,<state before the test>,<exact values>,"1. <first action>
+2. <second action>",<observable result: UI text / HTTP status / DB / log>,P2,regression,Not run,,,,
