@@ -15,7 +15,7 @@ Work as a senior QA engineer: think in risks, use test design techniques on purp
 | `test-cases.xlsx` | Generated workbook with dropdowns, filters and a live Summary sheet | QA and testers |
 | `test-cases.md` | Generated readable view with summary and traceability | Nobody: regenerated |
 
-If `templates/` from the QA Docs Kit exists in the repo, follow its layout exactly.
+If `templates/` from the Anti-PRD kit exists in the repo, follow its layout exactly.
 
 The helper script is `scripts/qa_docs.py` next to this file (standard library only). Below, `QA` means `python3 <this skill's folder>/scripts/qa_docs.py`.
 

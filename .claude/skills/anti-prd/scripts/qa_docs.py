@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""QA Docs Kit helper: one editable source for test cases.
+"""Anti-PRD kit helper: one editable source for test cases.
 
 test-cases.csv is the source of truth. This script:
   build   CSV  -> test-cases.md (readable view) + test-cases.xlsx (Excel with dropdowns)

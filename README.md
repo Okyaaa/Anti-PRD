@@ -1,4 +1,4 @@
-# QA Docs Kit: PRD → Anti-PRD → Test Cases
+# Anti-PRD: PRD → Anti-PRD → Test Cases
 
 A small, repeatable way to turn any PRD into senior-level QA documentation that lives next to the code, with test cases your team can edit in Excel, Numbers or Google Sheets.
 

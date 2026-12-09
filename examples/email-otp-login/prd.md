@@ -1,6 +1,6 @@
 # PRD: Email OTP login
 
-> Example PRD for the QA Docs Kit. The product and its rules are made up.
+> Example PRD for the Anti-PRD kit. The product and its rules are made up.
 
 ## Problem
 
